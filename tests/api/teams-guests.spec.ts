@@ -1,7 +1,7 @@
 import { test, expect } from '../support/test';
-import { group, createMatch, preparedMatch, generatedMatch, auth, body, going, profile, promote, ratings, png, live } from '../support/factory';
+import { group, createMatch, preparedMatch, generatedMatch, auth, body, going, profile, promote, ratings, png, live, register } from '../support/factory';
 
-test('same group and members can play two concurrent games and score in the first without changing the second', async ({ request, control }) => {
+test('same group with separate members can play two concurrent games and score in the first without changing the second', async ({ request, control }) => {
   const g = await preparedMatch(request, control);
   const generateAndStart = async (id: string) => {
     const roster = await body(await request.post(`/api/matches/${id}/teams/generate`, { headers: auth(g.owner) }));
@@ -10,11 +10,18 @@ test('same group and members can play two concurrent games and score in the firs
   };
   const firstPlayers = await generateAndStart(g.match.id);
   const second = await createMatch(request, control, g.id, g.owner);
-  for (const actor of g.actors) await going(request, second.id, actor);
+  const secondActors = [];
+  for (let index = 0; index < 4; index++) {
+    const actor = await register(request, `Segundo jogador ${index}`);
+    await body(await request.post('/api/groups/join', { headers: auth(actor), data: { code: g.invitation.code } }));
+    await profile(request, g.id, actor, index < 2 ? 'GOALKEEPER' : 'MIDFIELDER');
+    await going(request, second.id, actor);
+    secondActors.push(actor);
+  }
   const secondPlayers = await generateAndStart(second.id);
   expect((await live(request, g.match.id, g.owner)).status).toBe('IN_PROGRESS');
   expect((await live(request, second.id, g.owner)).status).toBe('IN_PROGRESS');
-  expect(secondPlayers.map((player: any) => player.participantId).sort()).toEqual(firstPlayers.map((player: any) => player.participantId).sort());
+  expect(secondPlayers.every((player: any) => !firstPlayers.some((first: any) => first.participantId === player.participantId))).toBe(true);
   expect(secondPlayers.every((player: any) => !firstPlayers.some((first: any) => first.id === player.id))).toBe(true);
   const scorer = firstPlayers[0];
   const scored = await body(await request.post(`/api/matches/${g.match.id}/live/goals`, {
@@ -29,8 +36,8 @@ test('same group and members can play two concurrent games and score in the firs
   expect(secondState.status).toBe('IN_PROGRESS');
   expect(secondState.goalEvents).toHaveLength(0);
   expect(secondState.scores.every((side: any) => side.score === 0)).toBe(true);
-  // The same participant's assignment in the other game must not be accepted here.
-  const wrongGame = secondPlayers.find((player: any) => player.participantId === scorer.participantId);
+  // An assignment from the other game must not be accepted here.
+  const wrongGame = secondPlayers[0];
   expect((await request.post(`/api/matches/${g.match.id}/live/goals`, {
     headers: auth(g.owner), data: { scorerAssignmentId: wrongGame.id, penalty: false },
   })).status()).toBe(400);
@@ -129,4 +136,24 @@ test('three internal teams reserve and distribute three goalkeepers without dupl
   expect(teams.teams).toHaveLength(3);
   expect(teams.teams.every((t: any) => t.assignments.filter((p: any) => p.assignedRole === 'GOALKEEPER').length === 1)).toBe(true);
   expect(new Set(teams.teams.flatMap((t: any) => t.assignments.map((p: any) => p.participantId))).size).toBe(6);
+});
+
+
+test('busy real players are identified on generation and cached-lineup start until their game finishes', async ({ request, control }) => {
+  const g = await preparedMatch(request, control);
+  const second = await createMatch(request, control, g.id, g.owner);
+  for (const actor of g.actors) await going(request, second.id, actor);
+  for (const id of [g.match.id, second.id]) await body(await request.post(`/api/matches/${id}/teams/generate`, { headers: auth(g.owner) }));
+  await body(await request.put(`/api/matches/${g.match.id}/live/start`, { headers: auth(g.owner) }));
+  for (const operation of ['generate', 'start']) {
+    const response = operation === 'generate'
+      ? await request.post(`/api/matches/${second.id}/teams/generate`, { headers: auth(g.owner) })
+      : await request.put(`/api/matches/${second.id}/live/start`, { headers: auth(g.owner) });
+    expect(response.status()).toBe(409);
+    expect(await response.json()).toMatchObject({ code: 'PLAYER_ALREADY_IN_LIVE_MATCH', message: expect.stringContaining(g.owner.user.displayName) });
+  }
+  expect((await live(request, second.id, g.owner)).status).toBe('SCHEDULED');
+  await body(await request.put(`/api/matches/${g.match.id}/live/finish`, { headers: auth(g.owner) }));
+  await body(await request.put(`/api/matches/${second.id}/live/start`, { headers: auth(g.owner) }));
+  expect((await live(request, second.id, g.owner)).status).toBe('IN_PROGRESS');
 });

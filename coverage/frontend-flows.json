@@ -407,6 +407,11 @@
       "id": "UI-L17",
       "description": "duas partidas do mesmo grupo em andamento preservam escalações e permitem gol isolado na primeira",
       "file": "frontend/live.spec.ts"
+    },
+    {
+      "id": "UI-L18",
+      "description": "jogador real ocupado em outra partida é identificado e impede formar o segundo time",
+      "file": "frontend/live.spec.ts"
     }
   ]
 }

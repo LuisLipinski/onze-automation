@@ -16,7 +16,8 @@ test('generating test players for a second game preserves the first live lineup 
   const scorer = firstRoster.players[0];
   const second = await createMatch(request, control, g.id, g.owner, { modality: 'FUT7', maxPlayers: 14 });
   const secondRoster = await prepare(second.id);
-  expect(secondRoster.generated).toMatchObject({ created: 0, reused: 14, totalTestPlayers: 14 });
+  expect(secondRoster.players.every((player: any) => !firstRoster.players.some((firstPlayer: any) => firstPlayer.participantId === player.participantId))).toBe(true);
+  expect(secondRoster.generated).toMatchObject({ created: 14, reused: 0, totalTestPlayers: 14 });
   expect((await live(request, first.id, g.owner)).status).toBe('IN_PROGRESS');
   expect((await live(request, second.id, g.owner)).status).toBe('IN_PROGRESS');
   const saved = await body(await request.post(`/api/matches/${first.id}/live/goals`, { headers: auth(g.owner), data: { scorerAssignmentId: scorer.id, penalty: false } }), 201);

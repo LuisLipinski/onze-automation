@@ -19,7 +19,7 @@ O inventário executável está em `frontend-flows.json`. O contrato compara as 
 
 ## Critério de aprovação
 
-Oito partes independentes, 74/75 cenários aprovados, 30/30 rotas/guardas observadas e pelo menos um comando e uma assertion nativos em cada cenário. O gate recusa revisões divergentes, IDs ausentes/duplicados, falhas e testes ignorados. O JSON inclui revisões e contadores de evidência; o HTML inclui screenshots e, em falhas, a hierarquia Android e os logs nativos de crash e da aplicação.
+Oito partes independentes, 74/76 cenários aprovados, 30/30 rotas/guardas observadas e pelo menos um comando e uma assertion nativos em cada cenário. O gate recusa revisões divergentes, IDs ausentes/duplicados, falhas e testes ignorados. O JSON inclui revisões e contadores de evidência; o HTML inclui screenshots e, em falhas, a hierarquia Android e os logs nativos de crash e da aplicação.
 
 `join/[code]` e `dev-test-data` são rotas de redirecionamento/guarda: o teste verifica o destino e o bloqueio esperado. A ferramenta opcional permanece falsa no backend desta matriz, como na configuração normal; seus cinco endpoints habilitados já pertencem à suíte HTTP separada.
 
@@ -31,4 +31,6 @@ B01–B04 usam o serviço biométrico Android com uma digital cadastrada no emul
 
 ## Duas partidas simultâneas no mesmo grupo
 
-`UI-L17` forma e inicia as duas partidas pelo Android, retorna à primeira e registra um gol para um jogador da escalação original. As verificações HTTP conferem as mesmas identidades de membros, IDs de escalação distintos por partida, persistência do gol no primeiro jogo e placar/eventos inalterados no segundo. Ambos permanecem em andamento.
+`UI-L17` forma e inicia as duas partidas pelo Android, retorna à primeira e registra um gol para um jogador da escalação original. As verificações HTTP conferem identidades distintas de membros, IDs de escalação distintos por partida, persistência do gol no primeiro jogo e placar/eventos inalterados no segundo. Ambos permanecem em andamento.
+
+Jogadores reais já escalados em uma partida em andamento são identificados e bloqueados na geração e no início de outro jogo (`PLAYER_ALREADY_IN_LIVE_MATCH`). Jogadores de teste são sempre novos por partida, sem apagar identidades da primeira. UI-L18 valida o aviso nativo.
