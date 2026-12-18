@@ -391,7 +391,7 @@ test('[UI-L18] jogador já em outra partida é identificado e impede formar o se
   await ui.open('match-teams', { matchId: second.id });
   await ui.screen('match-teams', 'Formar times automaticamente');
   await ui.tap('Formar times automaticamente');
-  await ui.sees('outra partida em andamento', true);
+  await ui.sees('outro jogo em andamento', true);
   await ui.sees(g.owner.user.displayName, true);
   await ui.sees('Formar times automaticamente');
   expect((await getMatch(request, second.id, g.owner)).status).toBe('SCHEDULED');
