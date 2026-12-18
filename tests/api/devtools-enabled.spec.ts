@@ -1,6 +1,34 @@
 import { test, expect } from '../support/test';
-import { group, createMatch, auth, body } from '../support/factory';
+import { group, createMatch, auth, body, live } from '../support/factory';
 import { readFileSync } from 'node:fs';
+
+test('generating test players for a second game preserves the first live lineup and allows its goal', async ({ request, control }) => {
+  const g = await group(request, 0);
+  const first = await createMatch(request, control, g.id, g.owner, { modality: 'FUT7', maxPlayers: 14 });
+  const prepare = async (id: string) => {
+    const generated = await body(await request.post(`/api/dev/test-data/matches/${id}/generate`, { headers: auth(g.owner), data: { count: 14 } }));
+    await body(await request.post(`/api/dev/test-data/matches/${id}/attendance`, { headers: auth(g.owner) }));
+    const teams = await body(await request.post(`/api/matches/${id}/teams/generate`, { headers: auth(g.owner) }));
+    await body(await request.put(`/api/matches/${id}/live/start`, { headers: auth(g.owner) }));
+    return { generated, players: teams.teams.flatMap((team: any) => team.assignments) };
+  };
+  const firstRoster = await prepare(first.id);
+  const scorer = firstRoster.players[0];
+  const second = await createMatch(request, control, g.id, g.owner, { modality: 'FUT7', maxPlayers: 14 });
+  const secondRoster = await prepare(second.id);
+  expect(secondRoster.generated).toMatchObject({ created: 0, reused: 14, totalTestPlayers: 14 });
+  expect((await live(request, first.id, g.owner)).status).toBe('IN_PROGRESS');
+  expect((await live(request, second.id, g.owner)).status).toBe('IN_PROGRESS');
+  const saved = await body(await request.post(`/api/matches/${first.id}/live/goals`, { headers: auth(g.owner), data: { scorerAssignmentId: scorer.id, penalty: false } }), 201);
+  expect(saved.event).toMatchObject({ matchId: first.id, scorerAssignmentId: scorer.id, scorerParticipantId: scorer.participantId });
+  const retained = await body(await request.get(`/api/matches/${first.id}/teams`, { headers: auth(g.owner) }));
+  expect(retained.teams.flatMap((team: any) => team.assignments.map((player: any) => player.id)).sort())
+    .toEqual(firstRoster.players.map((player: any) => player.id).sort());
+  const secondState = await live(request, second.id, g.owner);
+  expect(secondState.status).toBe('IN_PROGRESS');
+  expect(secondState.goalEvents).toHaveLength(0);
+  expect(secondState.scores.every((side: any) => side.score === 0)).toBe(true);
+});
 
 test('Spring registers all 103 inventoried operations when test tools are explicitly enabled', async ({ control }) => {
   const inventory = JSON.parse(readFileSync('coverage/backend-endpoints.json', 'utf8')) as { id: string }[];

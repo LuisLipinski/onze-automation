@@ -1,5 +1,41 @@
 import { test, expect } from '../support/test';
-import { group, createMatch, preparedMatch, generatedMatch, auth, body, going, profile, promote, ratings, png } from '../support/factory';
+import { group, createMatch, preparedMatch, generatedMatch, auth, body, going, profile, promote, ratings, png, live } from '../support/factory';
+
+test('same group and members can play two concurrent games and score in the first without changing the second', async ({ request, control }) => {
+  const g = await preparedMatch(request, control);
+  const generateAndStart = async (id: string) => {
+    const roster = await body(await request.post(`/api/matches/${id}/teams/generate`, { headers: auth(g.owner) }));
+    await body(await request.put(`/api/matches/${id}/live/start`, { headers: auth(g.owner) }));
+    return roster.teams.flatMap((team: any) => team.assignments.map((player: any) => ({ ...player, teamNumber: team.teamNumber })));
+  };
+  const firstPlayers = await generateAndStart(g.match.id);
+  const second = await createMatch(request, control, g.id, g.owner);
+  for (const actor of g.actors) await going(request, second.id, actor);
+  const secondPlayers = await generateAndStart(second.id);
+  expect((await live(request, g.match.id, g.owner)).status).toBe('IN_PROGRESS');
+  expect((await live(request, second.id, g.owner)).status).toBe('IN_PROGRESS');
+  expect(secondPlayers.map((player: any) => player.participantId).sort()).toEqual(firstPlayers.map((player: any) => player.participantId).sort());
+  expect(secondPlayers.every((player: any) => !firstPlayers.some((first: any) => first.id === player.id))).toBe(true);
+  const scorer = firstPlayers[0];
+  const scored = await body(await request.post(`/api/matches/${g.match.id}/live/goals`, {
+    headers: auth(g.owner), data: { scorerAssignmentId: scorer.id, penalty: false },
+  }), 201);
+  expect(scored.event).toMatchObject({ matchId: g.match.id, scorerAssignmentId: scorer.id, scorerParticipantId: scorer.participantId });
+  const firstState = await live(request, g.match.id, g.owner);
+  expect(firstState.status).toBe('IN_PROGRESS');
+  expect(firstState.goalEvents).toHaveLength(1);
+  expect(firstState.scores.find((side: any) => side.sideNumber === scorer.teamNumber).score).toBe(1);
+  const secondState = await live(request, second.id, g.owner);
+  expect(secondState.status).toBe('IN_PROGRESS');
+  expect(secondState.goalEvents).toHaveLength(0);
+  expect(secondState.scores.every((side: any) => side.score === 0)).toBe(true);
+  // The same participant's assignment in the other game must not be accepted here.
+  const wrongGame = secondPlayers.find((player: any) => player.participantId === scorer.participantId);
+  expect((await request.post(`/api/matches/${g.match.id}/live/goals`, {
+    headers: auth(g.owner), data: { scorerAssignmentId: wrongGame.id, penalty: false },
+  })).status()).toBe(400);
+  expect((await live(request, g.match.id, g.owner)).goalEvents).toHaveLength(1);
+});
 
 test('guest technical profile has separate permissions, validates all skills and is removed cleanly', async ({ request, control }) => {
   const g = await group(request, 1);

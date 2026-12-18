@@ -402,6 +402,11 @@
       "id": "UI-Y03",
       "description": "logo escolhido no início aparece ao vivo e na escalação do próximo jogo",
       "file": "frontend/media.spec.ts"
+    },
+    {
+      "id": "UI-L17",
+      "description": "duas partidas do mesmo grupo em andamento preservam escalações e permitem gol isolado na primeira",
+      "file": "frontend/live.spec.ts"
     }
   ]
 }
