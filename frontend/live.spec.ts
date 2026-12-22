@@ -396,5 +396,6 @@ test('[UI-L18] jogador já em outra partida é identificado e impede formar o se
   await ui.sees('Formar times automaticamente');
   expect((await getMatch(request, second.id, g.owner)).status).toBe('SCHEDULED');
   expect((await live(request, g.match.id, g.owner)).status).toBe('IN_PROGRESS');
-  expect((await body(await request.get(`/api/matches/${second.id}/teams`, { headers: auth(g.owner) }))).teams).toHaveLength(0);
+  const unformed = await body(await request.get(`/api/matches/${second.id}/teams`, { headers: auth(g.owner) }));
+  expect(unformed.teams.flatMap((team: any) => team.assignments)).toHaveLength(0);
 });

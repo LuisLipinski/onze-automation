@@ -85,6 +85,9 @@ test('[UI-Y03] logo escolhido no início aparece ao vivo e na escalação do pr�
   expect(media[0].width).toBeGreaterThanOrEqual(128);
   expect(media[0].width).toBeLessThan(256);
 
+  // The next game may use these players only after their current game ends.
+  await body(await request.put(`/api/matches/${g.match.id}/live/finish`, { headers: auth(g.owner) }));
+  expect((await live(request, g.match.id, g.owner)).status).toBe('FINISHED');
   const next = await createMatch(request, control, g.id, g.owner);
   const reused = await body(await request.get(`/api/matches/${next.id}/teams/images`, { headers: auth(g.owner) }));
   expect(reused[0]).toMatchObject({ name: 'Preto', imageUrl });
