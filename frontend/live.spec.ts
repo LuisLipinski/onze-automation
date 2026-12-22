@@ -1,5 +1,60 @@
 import { test, expect } from './support/test';
-import { auth, body, generatedMatch, getMatch, live, liveMatch, preparedMatch } from './support/factory';
+import { auth, body, createMatch, generatedMatch, getMatch, going, live, liveMatch, preparedMatch, profile, register } from './support/factory';
+
+test('[UI-L17] duas partidas do mesmo grupo rodam juntas e o gol no primeiro jogo permanece isolado', async ({ ui, request, control }) => {
+  const g = await preparedMatch(request, control);
+  await ui.login(g.owner);
+  const formAndStart = async (id: string) => {
+    await ui.open('match-teams', { matchId: id });
+    await ui.screen('match-teams', 'Formar times automaticamente');
+    await ui.tap('Formar times automaticamente');
+    await ui.sees('Gerar novamente');
+    const roster = await body(await request.get(`/api/matches/${id}/teams`, { headers: auth(g.owner) }));
+    await ui.open('match', { matchId: id });
+    await ui.screen('match', 'Iniciar jogo');
+    await ui.tap('Iniciar jogo');
+    await ui.has('Nome do time 1');
+    await ui.fillByLabel('Nome do time 1', 'Preto');
+    await ui.fillByLabel('Nome do time 2', 'Branco');
+    await ui.tapLast('Iniciar jogo');
+    await ui.screen('live-match', 'Finalizar jogo');
+    expect((await live(request, id, g.owner)).status).toBe('IN_PROGRESS');
+    return roster.teams.flatMap((team: any) => team.assignments.map((player: any) => ({ ...player, teamNumber: team.teamNumber })));
+  };
+  const firstPlayers = await formAndStart(g.match.id);
+  const second = await createMatch(request, control, g.id, g.owner, { venue: 'Segundo jogo do mesmo grupo' });
+  for (let index = 0; index < 4; index++) {
+    const actor = await register(request, `Outro jogador ${index}`);
+    await body(await request.post('/api/groups/join', { headers: auth(actor), data: { code: g.invitation.code } }));
+    await profile(request, g.id, actor, index < 2 ? 'GOALKEEPER' : 'MIDFIELDER');
+    await going(request, second.id, actor);
+  }
+  const secondPlayers = await formAndStart(second.id);
+  expect(secondPlayers.every((player: any) => !firstPlayers.some((first: any) => first.participantId === player.participantId))).toBe(true);
+  expect((await live(request, g.match.id, g.owner)).status).toBe('IN_PROGRESS');
+  const scorer = firstPlayers.find((player: any) => player.teamNumber === 1);
+  await ui.open('live-match', { matchId: g.match.id });
+  await ui.screen('live-match', 'Aumentar placar de Preto');
+  await ui.tap('Aumentar placar de Preto');
+  await ui.has('Registrar gol');
+  await ui.tap(scorer.displayName);
+  await ui.tap('Salvar gol');
+  await ui.sees('Linha do tempo');
+  await expect.poll(async () => (await live(request, g.match.id, g.owner)).goalEvents.length).toBe(1);
+  const firstState = await live(request, g.match.id, g.owner);
+  expect(firstState.status).toBe('IN_PROGRESS');
+  expect(firstState.goalEvents[0]).toMatchObject({ scorerAssignmentId: scorer.id, scorerParticipantId: scorer.participantId });
+  expect(firstState.scores[0].score).toBe(1);
+  const retained = await body(await request.get(`/api/matches/${g.match.id}/teams`, { headers: auth(g.owner) }));
+  expect(retained.teams.flatMap((team: any) => team.assignments.map((player: any) => player.id)).sort()).toEqual(firstPlayers.map((player: any) => player.id).sort());
+  await ui.open('live-match', { matchId: second.id });
+  await ui.screen('live-match', 'Aumentar placar de Preto');
+  await ui.absent('Linha do tempo');
+  const secondState = await live(request, second.id, g.owner);
+  expect(secondState.status).toBe('IN_PROGRESS');
+  expect(secondState.goalEvents).toHaveLength(0);
+  expect(secondState.scores.every((side: any) => side.score === 0)).toBe(true);
+});
 
 test('[UI-T01] forma times, regenera e abre compartilhamento da escalação', async ({ ui, request, control }) => {
   const g = await preparedMatch(request, control);
@@ -325,4 +380,22 @@ test('[UI-L16] empate abre prorrogação e administrador inicia o tempo extra', 
   await ui.tap('Iniciar 1º tempo da prorrogação');
   await expect.poll(async () => (await live(request, g.match.id, g.owner)).periods.at(-1).periodType).toBe('OVERTIME');
   await ui.sees('1º tempo da prorrogação em andamento.');
+});
+
+
+test('[UI-L18] jogador já em outra partida é identificado e impede formar o segundo time', async ({ ui, request, control }) => {
+  const g = await liveMatch(request, control);
+  const second = await createMatch(request, control, g.id, g.owner);
+  for (const actor of g.actors) await going(request, second.id, actor);
+  await ui.login(g.owner);
+  await ui.open('match-teams', { matchId: second.id });
+  await ui.screen('match-teams', 'Formar times automaticamente');
+  await ui.tap('Formar times automaticamente');
+  await ui.sees('outro jogo em andamento', true);
+  await ui.sees(g.owner.user.displayName, true);
+  await ui.sees('Formar times automaticamente');
+  expect((await getMatch(request, second.id, g.owner)).status).toBe('SCHEDULED');
+  expect((await live(request, g.match.id, g.owner)).status).toBe('IN_PROGRESS');
+  const unformed = await body(await request.get(`/api/matches/${second.id}/teams`, { headers: auth(g.owner) }));
+  expect(unformed.teams.flatMap((team: any) => team.assignments)).toHaveLength(0);
 });
